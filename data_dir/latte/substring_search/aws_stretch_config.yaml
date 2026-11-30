@@ -1,0 +1,63 @@
+# The three indexes of aws_partition_config built over a loaded table, on AWS.
+#
+# aws_partition_config creates its indexes before the load, so their rows come through CDC. A
+# build by full scan is what holds its rows by stretch of the order and writes a stretch a commit
+# (vector-store's `Stretches`), which leaves no row for the repair to write again: locally 10M
+# rows were searchable in 82 s with 7 s of settling where they took 58 s and 250 s. This plan
+# is that one with the indexes created after the load, all three at once, so the same build is
+# seen on a cluster.
+#
+# Baseline: run 9c9cba9d (2026-11-29), the same phases on indexes filled through CDC: catch-up
+# 560 s after the load, the table-order index settled 459 s later, the other two about 30 s.
+# What to read afterwards:
+# - the size rows: 'catch_up_secs' (here the build, from the last CREATE INDEX), the segments
+#   and their overlap, 'rewrite_ranges' and the rows rewritten (expected near none);
+# - the log's "settled ... s after it caught up";
+# - the query rows against 9c9cba9d's: the layout a build leaves should answer as the settled
+#   one did. A difference under 20% between two runs is noise.
+#
+# The last two table phases are new and have no baseline: keywords in few rows, with and
+# without a writer. With a writer the fresh segments overlap the settled ones, which is where
+# the counting sweep and the rounds over overlapping segments work.
+#   MODE=release PKG=<scylla-unified-...> PLAN=aws_stretch_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# Budget: about 1:15 -- provisioning ~20 min, load ~20 min, the builds and their settling ~10
+# min, 15 phases and 2 profiles ~22 min, teardown.
+datasets:
+  - name: names_10M_matrix
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: table
+        order: table
+        options: {}
+      - label: tier
+        order: tie
+        options: {}
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, profile: true, variants: [table]}
+          - {set: char2, stress_options: {concurrency: 16}, variants: [table]}
+          - {set: char2, stress_options: {concurrency: 256}, variants: [table]}
+          - {set: char8_common, variants: [table]}
+          - {set: miss, variants: [table]}
+          - {set: char2, write_rate: 2000, variants: [table]}
+          - {set: char2, write_rate: 5000, variants: [table]}
+          - {set: char8_common, write_rate: 5000, variants: [table]}
+          - {set: char2_rare, variants: [table]}
+          - {set: char2_rare, write_rate: 5000, variants: [table]}
+          - {set: char2, ordered: true, order_column: tier, variants: [tier]}
+          - {set: char8_common, ordered: true, order_column: tier, profile: true, variants: [tier]}
+          - {set: miss, ordered: true, order_column: tier, variants: [tier]}
+          - {set: char2, ordered: true, order_column: tier, write_rate: 5000, variants: [tier]}
+          - {set: char8_common, ordered: true, order_column: tier, write_rate: 5000, variants: [tier]}
