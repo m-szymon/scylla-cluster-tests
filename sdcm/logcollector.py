@@ -94,6 +94,10 @@ def _node_ssh_up(node) -> bool:
     return ssh_up
 
 
+# Seconds to connect to Grafana and to wait for the next bytes of a rendered dashboard.
+GRAFANA_RENDER_TIMEOUT = (10, 120)
+
+
 def _create_retry_session(retries: int = 3) -> requests.Session:
     retry_strategy = Retry(
         total=retries,
@@ -762,8 +766,12 @@ class GrafanaScreenShot(GrafanaEntity):
                     # since requests can put a param without value, if using dict
                     # https://github.com/psf/requests/issues/2651
                     params_str = f"{urllib.parse.urlencode(request_params)}&kiosk"
-                    session = _create_retry_session()
-                    with session.get(grafana_url, stream=True, params=params_str) as response:
+                    # A render that never answers must not hold the teardown (it did for 21 minutes
+                    # on 2026-11-29, with the instances up): one retry, and a bound on every wait.
+                    session = _create_retry_session(retries=1)
+                    with session.get(
+                        grafana_url, stream=True, params=params_str, timeout=GRAFANA_RENDER_TIMEOUT
+                    ) as response:
                         response.raise_for_status()
                         with open(screenshot_path, "wb") as output_file:
                             for chunk in response.iter_content(chunk_size=8192):
