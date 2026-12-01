@@ -65,7 +65,10 @@ datasets:
     # policy, the range-aware one capped at 500 rows per segment (segment_rows as vector-store
     # reads it), and longer grams of which only the two rarest are intersected, so that the qrels
     # of char16 and char32 check the verification catches what the left-out grams would have. A
-    # variant's max_gram replaces the run's own. Every query row below is reported three times.
+    # variant's max_gram replaces the run's own. And one that keeps the places of the grams, so
+    # that the qrels of char4, char16 and char32 and the prefix and suffix shapes check what the
+    # places decide without the stored values; it carries its own budget for a request too, short
+    # enough to be the one that applies. Every query row below is reported four times.
     index_variants:
       - label: default
         options: {segment_rows: '0'}
@@ -73,6 +76,8 @@ datasets:
         options: {segment_rows: '500', rewrite: 'false'}
       - label: rarest
         options: {max_gram: '4', rarest_grams: '2'}
+      - label: positions
+        options: {positions: 'true', search_budget_ms: '20'}
     max_index_wait_secs: 300
     defaults:
       limit: 20
