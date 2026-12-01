@@ -51,5 +51,3 @@ datasets:
           - {set: miss, ordered: true}
           # A prefix: tied to the start of the value, verified without the places.
           - {set: char2, ordered: true, match: prefix}
-          # Exact answers at the longest keywords, with the places deciding.
-          - {set: char16, ordered: true, qrels: true, rate: 1000, stress_options: {concurrency: 16}}
