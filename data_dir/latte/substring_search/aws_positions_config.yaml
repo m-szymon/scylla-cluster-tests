@@ -1,0 +1,55 @@
+# An index that keeps the places of its grams against one that does not, on one table and in one
+# run, on AWS.
+#
+# With 'positions': 'true' (vector-store 25042483, scylladb 8b9dfacfbd) a pattern of one run of
+# characters is decided from the postings: no stored value is read for a keyword past max_gram.
+# Locally (2M rows, the matrix of page costs, the same index answered both ways) the cells of
+# long keywords were 2 to 10 times cheaper and the index 53% larger. Here the two indexes are
+# separate, built from the same CDC stream, and each round of the query sets is served by one.
+#
+# Both indexes are created before the load, so their rows come through CDC while the index
+# lags: the changes are held by stretch of the order (vector-store 7a715e78). The catch-up and
+# the settling are in the log; aws_partition_config is the plan to compare those with.
+#
+#   MODE=release PKG=<scylla-unified-... of scylladb pattern-index-poc-followup> \
+#     PLAN=aws_positions_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# What to read afterwards: per keyword length, the positions round against the control's --
+# q/s and p99, the walk and the stored values read per query ('store_reads', none expected
+# with positions), the index node's CPU; the size rows (bytes a name); 'catch_up_secs'.
+# Keywords up to max_gram (char1, char2) and the miss should not differ.
+#
+# Budget: about 1:25 -- provisioning ~20 min, load and ingest ~35 min, two rounds of 10
+# phases ~27 min, teardown.
+datasets:
+  - name: names_10M_long
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: control
+        options: {}
+      - label: positions
+        options: {positions: 'true'}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char1, ordered: true}
+          - {set: char2, ordered: true}
+          - {set: char4, ordered: true}
+          - {set: char8, ordered: true}
+          - {set: char8, ordered: true, window: 0.5}
+          - {set: char16, ordered: true}
+          - {set: char32, ordered: true}
+          - {set: miss, ordered: true}
+          # A prefix: tied to the start of the value, verified without the places.
+          - {set: char2, ordered: true, match: prefix}
+          # Exact answers at the longest keywords, with the places deciding.
+          - {set: char16, ordered: true, qrels: true, rate: 1000, stress_options: {concurrency: 16}}
