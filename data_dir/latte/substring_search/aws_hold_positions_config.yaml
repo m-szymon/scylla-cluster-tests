@@ -1,0 +1,89 @@
+# The follow-up branches on AWS in one run: the settling of a load held by stretch, and an index
+# that keeps the places of its grams against one that does not.
+#
+# 1. names_10M_matrix, the three indexes of aws_partition_config, created before the load. Their
+#    rows come through CDC while the indexes lag, so the changes are held by stretch of the order
+#    (vector-store 7fd3ece8, the stretches cut from a sample of the keys that came). What to
+#    read: 'has caught up' and 'settled at' of the table-order index, against run 9c9cba9d
+#    without the hold (caught up 560 s after the load, settled 459 s later, 69 segments) and run
+#    3a8a400c with the hold cutting from the rows held (515 s, 711 s, 78 segments); and the
+#    'repairing its layout' lines between them -- 3a8a400c took 602 steps from 665 segments.
+#    Three phases only, enough to see the indexes serve: the phases of that plan were compared
+#    in 3a8a400c.
+#
+# 2. names_10M_long, a control index and one with 'positions': 'true' (vector-store 72a3397e,
+#    scylladb 8b9dfacfbd), built from the same CDC stream; each round of the query sets is served
+#    by one of them, which is then dropped. Run fe7e2577 measured the positions round alone
+#    (store_reads 0 in every phase, 91 bytes a name for 69) and stopped before the control's.
+#    What to read: per keyword length, the positions round against the control's -- q/s, p99,
+#    the walk and 'store_reads' per query, the index node's CPU. Keywords up to max_gram (char2)
+#    and the miss should not differ. The last two phases of a round run beside a writer: locally
+#    the one case positions lost (2.4 times slower) was a page from the middle of the order over
+#    rows not yet repaired. The round measured second has had the first round's written rows
+#    added, 240,000 of 10M, and settles before it starts.
+#
+#   MODE=release PKG=<scylla-unified-... of scylladb pattern-index-poc-followup> \
+#     PLAN=aws_hold_positions_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# Budget: about 2:05 -- provisioning ~20 min, the first table ~35 min (load and ingest ~20,
+# settling ~10, 3 phases), the second ~60 min (load, ingest and settling ~30, two rounds of 10
+# phases ~30), teardown.
+datasets:
+  - name: names_10M_matrix
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: table
+        order: table
+        options: {}
+      - label: tier
+        order: tie
+        options: {}
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, variants: [table]}
+          - {set: miss, variants: [table]}
+          - {set: char2, ordered: true, order_column: tier, variants: [tier]}
+
+  - name: names_10M_long
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: control
+        options: {}
+      - label: positions
+        options: {positions: 'true'}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, ordered: true}
+          - {set: char4, ordered: true}
+          - {set: char8, ordered: true}
+          - {set: char8, ordered: true, window: 0.5}
+          - {set: char16, ordered: true}
+          - {set: char32, ordered: true}
+          - {set: miss, ordered: true}
+          # A prefix: tied to the start of the value, verified without the places.
+          - {set: char2, ordered: true, match: prefix}
+          # Beside a writer: rows not yet repaired lie over the order.
+          - {set: char8, ordered: true, write_rate: 2000}
+          - {set: char8, ordered: true, window: 0.5, write_rate: 2000}

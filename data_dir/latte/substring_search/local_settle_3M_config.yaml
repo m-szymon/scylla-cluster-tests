@@ -1,0 +1,32 @@
+# How long the indexes take to settle after a load that reaches them through CDC, in local docker:
+# the three indexes of aws_partition_config on the first three shards of its table, 3M rows, and
+# one phase for each queried index. The load has to be large enough for the indexes to fall behind
+# it (at 1M rows they do not), and the index node held to the 4 CPUs of the AWS one:
+#   SCT_VECTOR_STORE_THREADS=4, and 'docker update --cpus 4' on the vs-node container.
+# What to read: 'has caught up' and 'settled at' of the table-order index.
+datasets:
+  - name: names_10M_matrix
+    index_during_load: true
+    max_index_wait_secs: 3600
+    max_shard_load_secs: 3600
+    max_settle_secs: 1800
+    index_variants:
+      - label: table
+        order: table
+        options: {}
+      - label: tier
+        order: tie
+        options: {}
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      stress_options: {concurrency: 2}
+      rate: 0
+      duration: 30s
+      expected_p99_read_ms: 1000
+    steps:
+      - shards: [0..2]
+        queries:
+          - {set: char2, variants: [table]}
+          - {set: char2, ordered: true, order_column: tier, variants: [tier]}
