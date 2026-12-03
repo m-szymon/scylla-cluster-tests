@@ -95,6 +95,17 @@ Vector Store indexing threads (if not set, defaults to number of CPU cores on VS
 **type:** int
 
 
+<a id="vector_store_cdc_fetch_concurrency"></a>
+
+## **vector_store_cdc_fetch_concurrency** / SCT_VECTOR_STORE_CDC_FETCH_CONCURRENCY
+
+How many changed rows of one index Vector Store fetches from the base table at once while it consumes CDC (if not set, Vector Store's own default: three per thread)
+
+**default:** 0
+
+**type:** int
+
+
 <a id="vector_store_scylla_username"></a>
 
 ## **vector_store_scylla_username** / SCT_VECTOR_STORE_SCYLLA_USERNAME

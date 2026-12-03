@@ -399,6 +399,7 @@ n_vector_store_nodes: 0
 vector_store_port: 6080
 vector_store_scylla_port: 9042
 vector_store_threads: 0  # 0 = defaults to number of cores on a node
+vector_store_cdc_fetch_concurrency: 0  # 0 = Vector Store's own default
 vector_store_docker_image: 'scylladb/vector-store'
 vector_store_version: ''
 vector_store_scylla_username: ''

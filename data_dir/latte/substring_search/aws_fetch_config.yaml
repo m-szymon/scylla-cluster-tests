@@ -1,0 +1,47 @@
+# The load through CDC on the series moved onto upstream's master (vector-store 1262d358 and
+# on), run twice: with Vector Store's own limit of row fetches (three per thread, 12 on the
+# r8g.xlarge) and with 48 (SCT_VECTOR_STORE_CDC_FETCH_CONCURRENCY=48).
+#
+# names_10M_matrix, the three indexes of aws_partition_config, created before the load, as
+# part 1 of aws_hold_positions_config. Run 9c3cdbb2 of that plan, before the move: the
+# table-order index caught up 545 s after the load and settled 147 s later, 85 segments; its
+# archives showed the catch-up paced by the one-row fetches from the base table, 12 in flight
+# per index, with ScyllaDB's reactors 40% busy. Locally (3M rows) 48 in flight caught up in
+# 585 s for 1290 s.
+#
+# What to read: 'has caught up' and 'settled at' of each index, the two runs side by side; in
+# the monitor, the index node's CPU (scraped since SCT 6e286f3e8) and ScyllaDB's reactor load
+# during the catch-up. The three phases only show that the indexes serve.
+#
+#   MODE=release PKG=<scylla-unified-...> PLAN=aws_fetch_config VS_TYPE=r8g.xlarge \
+#     SCT_VECTOR_STORE_CDC_FETCH_CONCURRENCY=48 port_aws_chain.sh
+#
+# Budget: about 55 min a run -- provisioning ~20 min, load and ingest ~20, settling ~5,
+# 3 phases, teardown.
+datasets:
+  - name: names_10M_matrix
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: table
+        order: table
+        options: {}
+      - label: tier
+        order: tie
+        options: {}
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, variants: [table]}
+          - {set: miss, variants: [table]}
+          - {set: char2, ordered: true, order_column: tier, variants: [tier]}

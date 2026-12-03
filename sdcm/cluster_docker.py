@@ -388,6 +388,9 @@ class VectorStoreDockerNode(VectorStoreNodeMixin, DockerNode):
         if (threads := self.parent_cluster.params.get("vector_store_threads")) > 0:
             environment["VECTOR_STORE_THREADS"] = str(threads)
 
+        if fetches := self.parent_cluster.params.get("vector_store_cdc_fetch_concurrency"):
+            environment["VECTOR_STORE_CDC_FETCH_CONCURRENCY"] = str(fetches)
+
         volumes = {}
         if username := self.parent_cluster.params.get("vector_store_scylla_username"):
             environment["VECTOR_STORE_SCYLLADB_USERNAME"] = username

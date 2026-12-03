@@ -584,6 +584,7 @@ concerns first, then one page per backend, then one per test type.
 | [`user_profile_table_count`](configuration_options/stress-commands-and-load-generation.md#user_profile_table_count) | `SCT_USER_PROFILE_TABLE_COUNT` | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) |
 | [`validate_large_collections`](configuration_options/longevity-tests.md#validate_large_collections) | `SCT_VALIDATE_LARGE_COLLECTIONS` | [Longevity tests](configuration_options/longevity-tests.md) |
 | [`validator_step_timeout_minutes`](configuration_options/spark-migrator-cassandra-to-scylla.md#validator_step_timeout_minutes) | `SCT_VALIDATOR_STEP_TIMEOUT_MINUTES` | [Spark migrator (Cassandra to Scylla)](configuration_options/spark-migrator-cassandra-to-scylla.md) |
+| [`vector_store_cdc_fetch_concurrency`](configuration_options/vector-store.md#vector_store_cdc_fetch_concurrency) | `SCT_VECTOR_STORE_CDC_FETCH_CONCURRENCY` | [Vector Store](configuration_options/vector-store.md) |
 | [`vector_store_docker_image`](configuration_options/vector-store.md#vector_store_docker_image) | `SCT_VECTOR_STORE_DOCKER_IMAGE` | [Vector Store](configuration_options/vector-store.md) |
 | [`vector_store_port`](configuration_options/vector-store.md#vector_store_port) | `SCT_VECTOR_STORE_PORT` | [Vector Store](configuration_options/vector-store.md) |
 | [`vector_store_scylla_password`](configuration_options/vector-store.md#vector_store_scylla_password) | `SCT_VECTOR_STORE_SCYLLA_PASSWORD` | [Vector Store](configuration_options/vector-store.md) |

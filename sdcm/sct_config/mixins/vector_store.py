@@ -63,6 +63,10 @@ class VectorStoreConfigMixin(BaseModel):
     vector_store_threads: int = SctField(
         description="Vector Store indexing threads (if not set, defaults to number of CPU cores on VS node)",
     )
+    vector_store_cdc_fetch_concurrency: int = SctField(
+        description="How many changed rows of one index Vector Store fetches from the base table at once "
+        "while it consumes CDC (if not set, Vector Store's own default: three per thread)",
+    )
     vector_store_scylla_username: String = SctField(
         description="Username for Vector Store to authenticate with ScyllaDB. "
         "When set, SCT creates this role and a service level on the ScyllaDB cluster, and attaches "

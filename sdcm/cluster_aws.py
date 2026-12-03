@@ -1587,6 +1587,9 @@ class VectorStoreAWSNode(VectorStoreNodeMixin, AWSNode):
         if (threads := self.parent_cluster.params.get("vector_store_threads")) > 0:
             env_content += f"\nVECTOR_STORE_THREADS={threads}"
 
+        if fetches := self.parent_cluster.params.get("vector_store_cdc_fetch_concurrency"):
+            env_content += f"\nVECTOR_STORE_CDC_FETCH_CONCURRENCY={fetches}"
+
         if username := self.parent_cluster.params.get("vector_store_scylla_username"):
             env_content += f"\nVECTOR_STORE_SCYLLADB_USERNAME={username}"
         if password := self.parent_cluster.params.get("vector_store_scylla_password"):
