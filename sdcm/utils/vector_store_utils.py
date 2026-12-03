@@ -51,6 +51,9 @@ def resolve_vector_store_source(params) -> tuple[str, str]:
 class VectorStoreNodeMixin:
     """Mixin class providing common Vector Store node functionality."""
 
+    # Whether the monitor has a node_exporter to scrape on this node's host (set where one is installed)
+    has_node_exporter = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._vector_store_client = None

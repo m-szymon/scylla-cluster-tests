@@ -34,6 +34,7 @@ from sdcm.cluster_cassandra import BaseCassandraCluster, CassandraNodeMixin
 from sdcm.ec2_client import CreateSpotInstancesError
 from sdcm.kernel_panic_checker import AWSKernelPanicChecker
 from sdcm.nemesis.utils.node_allocator import mark_new_nodes_as_running_nemesis
+from sdcm.node_exporter_setup import NodeExporterSetup
 from sdcm.provision.aws.utils import configure_set_preserve_hostname_script
 from sdcm.provision.common.spot_outcome import record_spot_provision_outcome
 from sdcm.provision.common.utils import configure_hosts_set_hostname_script
@@ -54,7 +55,12 @@ from sdcm.sct_events.system import TestFrameworkEvent
 from sdcm.sct_provision.aws.cluster import PlacementGroup
 from sdcm.utils.aws_ssm_runner import SSMCommandRunner
 from sdcm.utils.aws_utils import ec2_instance_wait_public_ip, tags_as_ec2_tags
-from sdcm.utils.common import MINICLOUD_PENDING_INSTANCES_TIMEOUT, PENDING_INSTANCES_TIMEOUT, list_instances_aws
+from sdcm.utils.common import (
+    MINICLOUD_PENDING_INSTANCES_TIMEOUT,
+    PENDING_INSTANCES_TIMEOUT,
+    list_instances_aws,
+    normalize_ipv6_url,
+)
 from sdcm.utils.decorators import retrying
 from sdcm.utils.minicloud.endpoint import is_minicloud_active
 from sdcm.utils.net import to_inet_ntop_format
@@ -1705,6 +1711,11 @@ class VectorStoreSetAWS(VectorStoreClusterMixin, AWSCluster):
                     node.install_vector_store_from_source()
                 node.configure_vector_store_service()
                 node.remoter.run("sudo systemctl start vector-store", verbose=True)
+                # The monitor scrapes the host's CPU, memory and network beside the service's own metrics
+                node.node_exporter_port = NodeExporterSetup().install(
+                    node, scrape_host=normalize_ipv6_url(node.ip_address)
+                )
+                node.has_node_exporter = True
             except Exception as e:
                 self.log.error("Failed to reconfigure Vector Store node %s: %s", node.name, e)
                 raise

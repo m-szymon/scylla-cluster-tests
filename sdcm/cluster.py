@@ -8491,6 +8491,17 @@ class BaseMonitorSet:
                     loader_targets_per_dc.setdefault(loader.region, {"labels": {"dc": loader.region}, "targets": []})[
                         "targets"
                     ].append(f"{normalize_ipv6_url(loader_ip_addr)}:{loader.node_exporter_port}")
+            # A Vector Store node: its own metrics, and its host's where a node_exporter was set up for it
+            vector_store_cluster = getattr(self.targets.get("db_cluster"), "vector_store_cluster", None)
+            for vs_node in getattr(vector_store_cluster, "nodes", []):
+                if vs_ip_addr := getattr(vs_node, self.DB_NODES_IP_ADDRESS):
+                    vs_targets = loader_targets_per_dc.setdefault(
+                        f"vector-store-{vs_node.region}",
+                        {"labels": {"dc": vs_node.region, "node_type": "vector-store"}, "targets": []},
+                    )["targets"]
+                    vs_targets.append(f"{normalize_ipv6_url(vs_ip_addr)}:{self.params.get('vector_store_port')}")
+                    if vs_node.has_node_exporter:
+                        vs_targets.append(f"{normalize_ipv6_url(vs_ip_addr)}:{vs_node.node_exporter_port}")
             # With cloud Prometheus the DB targets come from there, only the loaders are scraped from here
             cloud_prometheus = self.params.get("cloud_prom_bearer_token") or (
                 self.params.get("cluster_backend") == "xcloud" and self.promproxy_config
