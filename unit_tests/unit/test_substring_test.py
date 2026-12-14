@@ -1049,6 +1049,7 @@ def test_the_cpu_window_is_the_readings_that_bracket_the_queries():
         ({"set": "s"}, None),
         ({"set": "s", "write_rate": 2000}, (2000, "sequential")),
         ({"set": "s", "write_rate": 5000, "write_values": "random"}, (5000, "random")),
+        ({"set": "s", "write_rate": 5000, "write_values": "rewrite"}, (5000, "rewrite")),
     ],
 )
 def test_a_writer_is_read_from_the_query_entry(query, expected):

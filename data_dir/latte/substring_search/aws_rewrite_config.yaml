@@ -1,0 +1,49 @@
+# Rows written again on a table that does not grow (the 'rewrite' writer: a row of the table
+# given a new place in the order; run 84a0fb12 wrote the same values again, which vector-store
+# leaves, and measured nothing), and what a search
+# costs after them: vector-store's rule that writes a stretch of many runs again (f8fa4629)
+# and the walk's floor beside a run of rows in no order (5a73334b), against the series before
+# both (83115361) as control. Locally, 2M rows with 4.5M written again: a page of 200 went
+# from 0.23 to 0.47 ms without the rule and stayed at 0.24 ms with it, for 2.3 times the
+# repair's writing.
+#
+# names_10M_matrix, one index in the order of register_time, built by full scan after the
+# load (it then starts with no row to repair). Four phases, 6.3M rows written again at
+# 5,000 a second beside two more, and the four phases again once the index has settled.
+#
+# What to read, the two runs side by side: the four phases after the writes against the
+# four before, in queries a second and in the walk's cost a search (postings, walk time);
+# the two phases beside the writer (queries a second, index lag, 'rewrite_rows'); and how
+# long the index took to settle after the writes.
+#
+#   MODE=release PKG=<scylla-unified-...> PLAN=aws_rewrite_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# Budget: about 1:15 a run -- provisioning ~20 min, load ~10, build ~4, 8 phases ~12,
+# 2 phases with a writer ~22, settling, teardown.
+datasets:
+  - name: names_10M_matrix
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}
+          - {set: char2, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char8_common, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}

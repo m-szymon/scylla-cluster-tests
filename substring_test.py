@@ -236,8 +236,11 @@ INGEST_COLUMNS = [
 # WRITER_TAIL_SECS -- it starts with the query phase and has the same start-up to go through, so
 # the tail keeps it writing until the queries are done. It ends by itself rather than being killed:
 # a killed latte container is reported as a stress failure. Its rows take their names from the
-# first WRITER_NAMES_ROWS names of the dataset's first shard.
-WRITE_VALUES = ("sequential", "random")
+# first WRITER_NAMES_ROWS names of the dataset's first shard. A 'rewrite' writer adds none: it
+# gives rows of the loaded table, picked pseudo-randomly, a new sort value, so an index ordered by
+# it indexes rows again on a table that does not grow. The order's ground truth does not hold
+# after one.
+WRITE_VALUES = ("sequential", "random", "rewrite")
 WRITER_TAIL_SECS = 30
 WRITER_CONCURRENCY = 64
 WRITER_NAMES_FILE = "writer_names.tsv"
@@ -881,7 +884,7 @@ def duration_seconds(duration: str) -> int:
 
 
 def checked_writer(query: dict) -> tuple[int, str] | None:
-    """A query entry's writer as (rows a second, 'sequential' or 'random'), or None for no writer."""
+    """A query entry's writer as (rows a second, one of WRITE_VALUES), or None for no writer."""
     if "write_rate" not in query:
         if "write_values" in query:
             raise ValueError(f"Query set {query.get('set')!r}: 'write_values' without 'write_rate'")

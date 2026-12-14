@@ -1,0 +1,20 @@
+# Smoke of the 'rewrite' writer (write_values: rewrite): rows of the loaded table written
+# a new sort value while a phase runs. What to read: the phase's 'ingested_rows' and that
+# the index worked on them ('merges_started', 'fresh_rows' or 'segments' moved).
+datasets:
+  - name: local_ingest
+    index_during_load: true
+    max_index_wait_secs: 300
+    defaults:
+      limit: 20
+      stress_options: {concurrency: 2}
+      rate: 0
+      duration: 10s
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..2]
+        queries:
+          - {set: char2, ordered: true}
+          - {set: char2, ordered: true, write_rate: 200, write_values: rewrite, duration: 20s}
+          - {set: char4, ordered: true}
+          - {set: char2, ordered: true, limit: 200}

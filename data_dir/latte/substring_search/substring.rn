@@ -121,7 +121,13 @@ const CHECK_ORDER = latte::param!("check_order", false);
 // Writer ('latte run -f write'): new rows while a query phase runs. Row i is '<write_prefix><i>',
 // named after the i-th name of the names file, with the sort value 'write_base + i' ("sequential":
 // every new row is the newest) or a pseudo-random one below 'write_sort_range' ("random": new rows
-// land anywhere in the order).
+// land anywhere in the order). "rewrite" adds no row: it gives a pseudo-random row of the loaded
+// table a pseudo-random sort value below 'write_sort_range', so the table does not grow, its
+// rows move in the order, and an index ordered by that column indexes each again. (The same
+// value written again would not do: vector-store leaves a row whose ordering values and text are
+// as it keeps them.) It needs no names file, an ordered table, and the ids
+// generate_local_dataset.py gives: row i is 'u<i, nine digits>', for i below 'write_sort_range',
+// the rows loaded. Ground truth of an order does not hold after it.
 const WRITE_PREFIX = latte::param!("write_prefix", "w_");
 const WRITE_BASE = latte::param!("write_base", 0);
 const WRITE_VALUES = latte::param!("write_values", "sequential");
@@ -148,6 +154,7 @@ const PROBE_KEYWORD = latte::param!("probe_keyword", "zzq");
 
 // Prepared statement names
 const INSERT = "insert";
+const REWRITE = "rewrite";
 const PROBE = "probe";
 const SEARCH = "search";
 
@@ -211,6 +218,27 @@ fn insert_statement() {
     if is_ordered() { columns += `, ${ORDER_BY}`; values += ", :sort"; }
     if has_tie() { columns += `, ${TIE_COLUMN}`; values += ", :tie"; }
     `INSERT INTO ${KEYSPACE}.${TABLE} (${columns}) VALUES (${values})`
+}
+
+/// The write of the "rewrite" writer: a row's sort value, and its tie where the table has one,
+/// without its name.
+fn rewrite_statement() {
+    let columns = `user_id, ${ORDER_BY}`;
+    let values = ":user_id, :sort";
+    if has_tie() { columns += `, ${TIE_COLUMN}`; values += ", :tie"; }
+    `INSERT INTO ${KEYSPACE}.${TABLE} (${columns}) VALUES (${values})`
+}
+
+/// The id generate_local_dataset.py gives row i.
+fn user_id_of(i) {
+    let digits = `${i}`;
+    let pad = "";
+    let width = digits.len();
+    while width < 9 {
+        pad += "0";
+        width += 1;
+    }
+    `u${pad}${digits}`
 }
 
 /// The bound values of insert_statement() for one row.
@@ -358,17 +386,24 @@ pub async fn prepare(db) {
     }
 
     if has_write {
-        if WRITE_VALUES != "sequential" && WRITE_VALUES != "random" {
-            return Err("write_values must be 'sequential' or 'random'");
+        if WRITE_VALUES != "sequential" && WRITE_VALUES != "random" && WRITE_VALUES != "rewrite" {
+            return Err("write_values must be 'sequential', 'random' or 'rewrite'");
         }
-        if WRITE_VALUES == "random" && WRITE_SORT_RANGE <= 0 {
-            return Err("write_values=random needs write_sort_range, the range of sort values to write");
+        if WRITE_VALUES != "sequential" && WRITE_SORT_RANGE <= 0 {
+            return Err(`write_values=${WRITE_VALUES} needs write_sort_range, the range of sort values to write`);
         }
-        read_names(db).await?;
-        if db.data.names.len() == 0 {
-            return Err("the writer has no names to write");
+        if WRITE_VALUES == "rewrite" {
+            if !is_ordered() {
+                return Err("write_values=rewrite writes the sort value again and needs order_by");
+            }
+            db.prepare(REWRITE, rewrite_statement()).await?;
+        } else {
+            read_names(db).await?;
+            if db.data.names.len() == 0 {
+                return Err("the writer has no names to write");
+            }
+            db.prepare(INSERT, insert_statement()).await?;
         }
-        db.prepare(INSERT, insert_statement()).await?;
     }
 
     if has_build_index {
@@ -519,6 +554,18 @@ pub async fn load(db, i) {
 /// One new row while a query phase runs: a new id, an existing name, and a sort value that is the
 /// newest one ("sequential") or anywhere in the range ("random").
 pub async fn write(db, i) {
+    if WRITE_VALUES == "rewrite" {
+        let h = latte::hash(WRITE_BASE + i);
+        if h < 0 { h = -h; }
+        let row = h % WRITE_SORT_RANGE;
+        let h = latte::hash(h);
+        if h < 0 { h = -h; }
+        let sort = h % WRITE_SORT_RANGE;
+        let args = #{ "user_id": user_id_of(row), "sort": sort };
+        if has_tie() { args.tie = tie_of(sort); }
+        db.execute_prepared(REWRITE, args).await?;
+        return Ok(());
+    }
     let row = db.data.names[i % db.data.names.len()];
     let sort = WRITE_BASE + i;
     if WRITE_VALUES == "random" {
