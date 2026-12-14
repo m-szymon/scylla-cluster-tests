@@ -1,0 +1,69 @@
+# The plan of aws_rewrite_config twice in one run, on vector-store with the document store in
+# blocks of 4 KiB (branch pattern-index-store-blocks, e4bfb7c4): once with the default cap of
+# 200,000 rows a segment and once with 400,000 (segment_rows). The table is dropped and loaded
+# again between the two, so each index is built by full scan on rows no writer has touched and
+# is the only index while its rows are written again.
+#
+# What to read: the default cap against run 46007f8d (the series before the blocks, same plan)
+# for what the blocks are worth to the keywords whose candidates are read from the store
+# (char8_common); the two caps side by side, same run, for what a larger cap is worth to a
+# search (segments opened) and what it costs beside the writer and in the repair's writing.
+#
+#   MODE=release PKG=<scylla-unified-...> PLAN=aws_blocks_cap_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# Budget: about 2:10 -- provisioning ~20 min, then for each cap load ~10, build ~4, 8 phases
+# ~12, 2 phases with a writer ~22, settling; teardown.
+datasets:
+  - name: names_10M_matrix
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: time
+        options: {}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}
+          - {set: char2, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char8_common, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}
+
+  - name: names_10M_matrix_cap400k
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: cap400k
+        options: {segment_rows: '400000'}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}
+          - {set: char2, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char8_common, ordered: true, write_rate: 5000, write_values: rewrite, duration: 600s}
+          - {set: char2, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char2, ordered: true, limit: 200}
+          - {set: char8_common, ordered: true, limit: 200}
