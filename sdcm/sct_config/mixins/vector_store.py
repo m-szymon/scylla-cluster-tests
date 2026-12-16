@@ -67,6 +67,11 @@ class VectorStoreConfigMixin(BaseModel):
         description="How many changed rows of one index Vector Store fetches from the base table at once "
         "while it consumes CDC (if not set, Vector Store's own default: three per thread)",
     )
+    vector_store_pattern_rank_grams_off: String = SctField(
+        description="Pattern indexes, separated by commas, whose searches look up every gram of a keyword "
+        "in every segment instead of ranking the grams once a search: the control of a measurement "
+        "(VECTOR_STORE_PATTERN_RANK_GRAMS_OFF; if not set, every index ranks them)",
+    )
     vector_store_scylla_username: String = SctField(
         description="Username for Vector Store to authenticate with ScyllaDB. "
         "When set, SCT creates this role and a service level on the ScyllaDB cluster, and attaches "

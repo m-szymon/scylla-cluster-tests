@@ -1590,6 +1590,9 @@ class VectorStoreAWSNode(VectorStoreNodeMixin, AWSNode):
         if fetches := self.parent_cluster.params.get("vector_store_cdc_fetch_concurrency"):
             env_content += f"\nVECTOR_STORE_CDC_FETCH_CONCURRENCY={fetches}"
 
+        if rank_off := self.parent_cluster.params.get("vector_store_pattern_rank_grams_off"):
+            env_content += f"\nVECTOR_STORE_PATTERN_RANK_GRAMS_OFF={rank_off}"
+
         if username := self.parent_cluster.params.get("vector_store_scylla_username"):
             env_content += f"\nVECTOR_STORE_SCYLLADB_USERNAME={username}"
         if password := self.parent_cluster.params.get("vector_store_scylla_password"):

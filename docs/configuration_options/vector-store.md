@@ -4,7 +4,7 @@
 
 The Vector Store service under test alongside Scylla.
 
-**12 options.**
+**14 options.**
 
 
 <a id="n_vector_store_nodes"></a>
@@ -104,6 +104,17 @@ How many changed rows of one index Vector Store fetches from the base table at o
 **default:** 0
 
 **type:** int
+
+
+<a id="vector_store_pattern_rank_grams_off"></a>
+
+## **vector_store_pattern_rank_grams_off** / SCT_VECTOR_STORE_PATTERN_RANK_GRAMS_OFF
+
+Pattern indexes, separated by commas, whose searches look up every gram of a keyword in every segment instead of ranking the grams once a search: the control of a measurement (VECTOR_STORE_PATTERN_RANK_GRAMS_OFF; if not set, every index ranks them)
+
+**default:** N/A
+
+**type:** str (appendable)
 
 
 <a id="vector_store_scylla_username"></a>

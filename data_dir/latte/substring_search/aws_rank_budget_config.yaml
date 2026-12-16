@@ -1,0 +1,71 @@
+# The grams of a keyword ranked once a search, and a search budget per index, on one table and in
+# one run, on AWS, against a control.
+#
+# - Ranked grams (vector-store pattern-index-poc-rank-grams): a segment looked up every gram of a
+#   keyword before keeping the 4 rarest; now the first segment of 1000 rows or more that holds them
+#   all ranks them, and the segments after it look up only the rarest and two more. Locally (10M
+#   names, 70 segments, both ways in one process, the same rows): 16 characters -28% a search, 32
+#   characters -23%, 12 common characters -3..-6%, 8 characters and shorter level. The control
+#   index searches as before: the node is given its name in VECTOR_STORE_PATTERN_RANK_GRAMS_OFF,
+#   through the SCT parameter (the name as ScyllaDB folds it, unquoted):
+#     SCT_VECTOR_STORE_PATTERN_RANK_GRAMS_OFF=sub_idx_names_10m_matrix_0_control
+#   The vector-store log says "searched without ranking its grams" at the control's first search;
+#   without that line the control is not one.
+# - A search budget per index ('search_budget_ms', vector-store 5a4aadce): the node's 50 ms is
+#   never reached by these pages (p99 under 10 ms in run bbd00afe), so 'budget1' gives its index
+#   1 ms: pages cut short and resumed from the cursor by ScyllaDB under load. The ScyllaDB package
+#   (8b9dfacfbd) also sends each request's own budget_ms, so all three indexes carry it.
+#
+# Three indexes of 10M names on the r8g.xlarge vector-store node (32 GB; run bbd00afe held one), all
+# built while the table loads. Each round of the query sets is served by one index, in the order
+# below. Ranked segments that lack a gram not looked up are opened for nothing: they also spend
+# the budget, which 'budget1' shows against 'ranked'.
+#
+#   SCT_VECTOR_STORE_SOURCE_REF=pattern-index-poc-rank-grams \
+#   SCT_VECTOR_STORE_PATTERN_RANK_GRAMS_OFF=sub_idx_names_10m_matrix_0_control \
+#   SCYLLA=<worktree of scylladb pattern-index-poc-followup> MODE=release \
+#   PKG=scylla-unified-2027.1.0~dev-0.20261201.8b9dfacfbd0b.x86_64.tar.gz \
+#     PLAN=aws_rank_budget_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# What to read afterwards: per shape, 'ranked' against 'control' -- q/s, p99, the walk per query
+# and the segments opened and wasted, the index node's CPU (char2 and the miss should not differ);
+# 'budget1' against 'ranked' -- q/s, p99, the rows a query (the same as the control's, or the
+# budget broke a page) and the rounds a page took.
+#
+# Budget: provisioning ~20 min; load and ingest of three indexes ~35 min; three rounds of 10 phases
+# at ~1.6 min ~48 min; log collection and teardown ~12 min: about 2:00.
+datasets:
+  - name: names_10M_matrix
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: control
+        options: {}
+      - label: ranked
+        options: {}
+      - label: budget1
+        options: {search_budget_ms: '1'}
+    defaults:
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps:
+      - shards: [0..9]
+        queries:
+          # capacity; char2 and the miss as the shapes the ranking leaves alone
+          - {set: char2, ordered: true}
+          - {set: char8, ordered: true}
+          - {set: char8_common, ordered: true}
+          - {set: char12_common, ordered: true}
+          - {set: char16, ordered: true}
+          - {set: char32, ordered: true}
+          - {set: miss, ordered: true}
+          # pages of 200, where the budget has work to cut
+          - {set: char8_common, ordered: true, limit: 200}
+          - {set: char12_common, ordered: true, limit: 200}
+          # latency, below capacity
+          - {set: char16, ordered: true, rate: 2000, stress_options: {concurrency: 16}}
