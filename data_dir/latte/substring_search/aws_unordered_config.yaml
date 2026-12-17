@@ -1,0 +1,74 @@
+# An unordered pattern index ('order_by': 'unordered') against one in table order, on AWS.
+#
+# An unordered index (vector-store pattern-index-poc-unordered, scylladb pattern-index-poc-followup
+# 068975e2c4) keeps no order: rows go where they land, nothing is written again, and a query gets
+# its LIMIT (at most 1000) in one reply with no further pages. Locally (3M shuffled writes, 8
+# searchers, three runs each) it indexed in 11 s against 18-21 s, kept 7-24 segments against
+# 115-172, rewrote nothing against ~940k rows, and searched at p50 0.51 ms against 1.50 ms.
+#
+# Two tables of the same 10M names, one index each, so that neither index takes in the other's
+# writes: ScyllaDB sends a LIKE without ORDER BY to the table-order index while both stand, so on
+# one table the table round's writer phases would feed two indexes and the unordered round's one.
+#   A: names_10M_matrix, the index in table order (no order_by);
+#   B: names_10M_unordered (the same files), the unordered index.
+# Each index is built while its table loads (index_ready_seconds and the ingest rate compare the
+# two builds), then both tables run the same phases.
+#
+#   SCT_VECTOR_STORE_SOURCE_REF=pattern-index-poc-unordered \
+#   SCYLLA=<worktree of scylladb pattern-index-poc-followup> MODE=release \
+#   PKG=scylla-unified-<version of 068975e2c4>.x86_64.tar.gz \
+#     PLAN=aws_unordered_config VS_TYPE=r8g.xlarge port_aws_chain.sh
+#
+# What to read afterwards, B against A per shape: q/s, p50/p99, segments and the walk per query, the
+# index node's and the DB node's CPU; under the writer, index_lag and rewrite_rows (0 for B);
+# char2 from 256 clients for the hot shard of run 0818814c (first pages in table order all read
+# tablet 0 on shard 0; an unordered index has no reason to). Cross-run deltas under ~20% are noise,
+# and A and B are 1 h apart.
+#
+# Budget: provisioning ~20 min; two loads with their index ~35 min each; two rounds of 11 phases at
+# ~1.6 min ~36 min; log collection and teardown ~12 min: about 2:20.
+datasets:
+  - name: names_10M_matrix
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: table
+        order: table
+        options: {}
+    defaults: &defaults
+      limit: 20
+      duration: 60s
+      stress_options: {concurrency: 64}
+      rate: 0
+      expected_p99_read_ms: 100
+    steps: &steps
+      - shards: [0..9]
+        queries:
+          # capacity, settled
+          - {set: char2}
+          - {set: char8}
+          - {set: char8_common}
+          - {set: char12_common}
+          - {set: char16}
+          - {set: miss}
+          # the hot shard: the same query from 256 clients
+          - {set: char2, stress_options: {concurrency: 256}}
+          # pages of 200, one reply for B
+          - {set: char8_common, limit: 200}
+          # latency, below capacity
+          - {set: char16, rate: 2000, stress_options: {concurrency: 16}}
+          # a steady writer of new rows: lag, and the repair work A does and B does not
+          - {set: char2, write_rate: 5000}
+          - {set: char8_common, write_rate: 5000}
+  - name: names_10M_unordered
+    index_during_load: true
+    max_index_wait_secs: 7200
+    max_shard_load_secs: 7200
+    max_settle_secs: 1800
+    index_variants:
+      - label: unordered
+        options: {order_by: unordered}
+    defaults: *defaults
+    steps: *steps
