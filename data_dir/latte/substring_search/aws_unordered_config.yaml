@@ -1,32 +1,42 @@
-# An unordered pattern index ('order_by': 'unordered') against one in table order, on AWS.
+# An unordered pattern index ('order_by': 'unordered') against one in table order, on AWS, on the
+# queries an unordered index is for: keywords whose matches all fit in one reply.
 #
 # An unordered index (vector-store pattern-index-poc-unordered, scylladb pattern-index-poc-followup
 # 068975e2c4) keeps no order: rows go where they land, nothing is written again, and a query gets
-# its LIMIT (at most 1000) in one reply with no further pages. Locally (3M shuffled writes, 8
-# searchers, three runs each) it indexed in 11 s against 18-21 s, kept 7-24 segments against
-# 115-172, rewrote nothing against ~940k rows, and searched at p50 0.51 ms against 1.50 ms.
+# its LIMIT (at most 1000) in one reply with no further pages. It answers "which rows match" when
+# few do; for a keyword in thousands of rows it returns the same arbitrary page every time, which
+# is not worth measuring. So every phase here asks for all of a keyword's matches:
+# - LIMIT 20 for the sets of few matches per keyword (expected_counts.tsv of names_10M_matrix):
+#   char8 1-8, char16 and char32 1, miss 0, char1_rare / char2_rare / char4_rare 1-19 (a short
+#   keyword in few rows: the longest walk for both indexes);
+# - LIMIT 1000 for char8_common (20-1495, one keyword cut at 1000) and char12_common (21-61): one
+#   request for every match, the same for both indexes (latte drives no CQL paging).
+# latte's result_count (loader logs) should be the same for both indexes, phase by phase.
+#
+# Run 5b8fca60 (2026-12-17) ran this comparison with pages of 20 out of many matches as well; the
+# unordered index was ahead where the matches fit in the page (char8 +27%, char16 +40%) and level
+# elsewhere, with the ScyllaDB node at ~99% CPU. Since then the unordered search keeps each
+# segment's primary id column open (vector-store 7984eae1): its walk of a keyword in most rows was
+# 77 us against 10 in table order.
 #
 # Two tables of the same 10M names, one index each, so that neither index takes in the other's
-# writes: ScyllaDB sends a LIKE without ORDER BY to the table-order index while both stand, so on
-# one table the table round's writer phases would feed two indexes and the unordered round's one.
+# writes: ScyllaDB sends a LIKE without ORDER BY to the table-order index while both stand.
 #   A: names_10M_matrix, the index in table order (no order_by);
 #   B: names_10M_unordered (the same files), the unordered index.
-# Each index is built while its table loads (index_ready_seconds and the ingest rate compare the
-# two builds), then both tables run the same phases.
+# Each index is built while its table loads.
 #
 #   SCT_VECTOR_STORE_SOURCE_REF=pattern-index-poc-unordered \
 #   SCYLLA=<worktree of scylladb pattern-index-poc-followup> MODE=release \
-#   PKG=scylla-unified-<version of 068975e2c4>.x86_64.tar.gz \
+#   PKG=scylla-unified-2027.1.0~dev-0.20261217.068975e2c4fa.x86_64.tar.gz \
 #     PLAN=aws_unordered_config VS_TYPE=r8g.xlarge port_aws_chain.sh
 #
-# What to read afterwards, B against A per shape: q/s, p50/p99, segments and the walk per query, the
-# index node's and the DB node's CPU; under the writer, index_lag and rewrite_rows (0 for B);
-# char2 from 256 clients for the hot shard of run 0818814c (first pages in table order all read
-# tablet 0 on shard 0; an unordered index has no reason to). Cross-run deltas under ~20% are noise,
-# and A and B are 1 h apart.
+# What to read afterwards, B against A per set: q/s, p50/p99, segments opened and the walk per
+# query, the index node's and the ScyllaDB node's CPU; under the writer, the lag and rewrite_rows
+# (0 for B). Cross-run deltas under ~20% are noise, and A and B are ~40 min apart.
 #
-# Budget: provisioning ~20 min; two loads with their index ~35 min each; two rounds of 11 phases at
-# ~1.6 min ~36 min; log collection and teardown ~12 min: about 2:20.
+# Budget (run 5b8fca60 took 1:21 with 11 phases a table): provisioning ~20 min; two loads with
+# their index ~10 min each; two rounds of 12 phases at ~1.5 min ~36 min; collection and teardown
+# ~10 min: about 1:30.
 datasets:
   - name: names_10M_matrix
     index_during_load: true
@@ -46,22 +56,22 @@ datasets:
     steps: &steps
       - shards: [0..9]
         queries:
-          # capacity, settled
-          - {set: char2}
+          # few matches, all of them in a page of 20
           - {set: char8}
-          - {set: char8_common}
-          - {set: char12_common}
           - {set: char16}
+          - {set: char32}
           - {set: miss}
-          # the hot shard: the same query from 256 clients
-          - {set: char2, stress_options: {concurrency: 256}}
-          # pages of 200, one reply for B
-          - {set: char8_common, limit: 200}
+          - {set: char1_rare}
+          - {set: char2_rare}
+          - {set: char4_rare}
+          # every match in one request
+          - {set: char8_common, limit: 1000}
+          - {set: char12_common, limit: 1000}
           # latency, below capacity
           - {set: char16, rate: 2000, stress_options: {concurrency: 16}}
           # a steady writer of new rows: lag, and the repair work A does and B does not
-          - {set: char2, write_rate: 5000}
-          - {set: char8_common, write_rate: 5000}
+          - {set: char8, write_rate: 5000}
+          - {set: char4_rare, write_rate: 5000}
   - name: names_10M_unordered
     index_during_load: true
     max_index_wait_secs: 7200
